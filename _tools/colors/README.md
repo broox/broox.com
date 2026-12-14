@@ -78,8 +78,8 @@ python measure.py preview shoot/DSC01234.ARW --flat shoot/DSC01299.ARW -o shoot/
 #    the patch grid.
 
 # 3. Measure everything, write shoot/out/report.md + measurements.json + annotated images
-#    (checker patches numbered 1-24, each swatch outlined with its sampled area).
-#    Add --grid to also draw the pixel grid on them.
+#    (checker patches and swatches outlined, with each swatch's sampled area).
+#    Add --grid for the pixel grid, --labels to number the checker patches and swatches.
 python measure.py run shoot/shots.json
 
 # 4. When the report looks right, write the values into colors/palette.js:
