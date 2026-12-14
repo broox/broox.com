@@ -445,15 +445,17 @@ def cmd_run(args):
         shot_reports.append((photo.name, fit))
 
         canvas = to_display(img, fit)
+        if args.grid:
+            draw_grid(canvas)
         for i, s in enumerate(fit.samples):
-            draw_quad(canvas, s.quad, (0, 255, 0) if fit.used[i] else (255, 0, 0), None, 2)
+            draw_quad(canvas, s.quad, (0, 255, 0) if fit.used[i] else (255, 0, 0), i + 1 if args.labels else None, 2)
         for n, spec in shot.get("swatches", {}).items():
             s = sample_region(img, quad_from_spec(spec), shot.get("inset", 0.2))
             XYZ = fit.to_XYZ(s.rgb)[0]
             per_swatch.setdefault(int(n), []).append({"photo": photo.name, "XYZ": XYZ, "sample": s})
             if s.clipped > 0.01:
                 print(f"  warning: swatch {n} has {s.clipped:.0%} clipped pixels; lower the exposure", file=sys.stderr)
-            draw_quad(canvas, quad_from_spec(spec), (255, 255, 255), n, 3)
+            draw_quad(canvas, quad_from_spec(spec), (255, 255, 255), f"#{n}" if args.labels else None, 3)
             draw_quad(canvas, s.quad, (0, 0, 0), None, 1)
         save_rgb(out_dir / f"{photo.stem}.annotated.jpg", canvas, max_width=2400)
 
@@ -543,6 +545,9 @@ def main(argv=None):
     r.add_argument("--palette", default=str(Path(__file__).resolve().parents[2] / "colors" / "palette.js"),
                    help="palette.js to compare against (and update with --write-palette)")
     r.add_argument("--write-palette", action="store_true", help="write the measured hex/p3 into the palette")
+    r.add_argument("--grid", action="store_true", help="draw the pixel grid on the annotated images")
+    r.add_argument("--labels", action="store_true",
+                   help="number the checker patches (1-24) and swatches (#n) on the annotated images")
     r.add_argument("-o", "--out", help="output directory (default: out/ next to the shots file)")
     r.set_defaults(func=cmd_run)
 
