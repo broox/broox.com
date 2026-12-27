@@ -96,18 +96,32 @@ def load_linear(path: Path, encoding: str = "linear", half_size: bool = True) ->
     return img
 
 
-def apply_flat_field(img: np.ndarray, flat: np.ndarray) -> np.ndarray:
-    """Divide out the light fall-off measured on a blank board.
+def flat_field_map(flat: np.ndarray) -> np.ndarray:
+    """Smooth brightness map of a flat-field frame, normalized to its median.
 
-    Only the brightness of the flat is used (not its color), heavily blurred, so the
-    board's own tint and texture don't leak into the measurement.
+    Only the brightness is used (not its color), so the board's own tint doesn't leak
+    into the measurement. A median filter on a downscaled copy first removes narrow
+    features (paper seams and overlaps, specks, texture), which a plain blur would only
+    smear sideways; a light blur then smooths what's left. Gradual light fall-off,
+    which is what we want to measure, passes through both unchanged.
     """
+    from scipy.ndimage import median_filter
+
+    lum = flat.mean(axis=2).astype(np.float32)
+    h, w = lum.shape
+    scale = 400.0 / max(h, w)
+    small = cv2.resize(lum, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
+    small = median_filter(small, size=33, mode="nearest")      # ~1/12 of the frame
+    small = cv2.GaussianBlur(small, (0, 0), 4)
+    lum = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
+    return lum / np.median(lum)
+
+
+def apply_flat_field(img: np.ndarray, flat: np.ndarray) -> np.ndarray:
+    """Divide out the light fall-off measured on a blank board (see flat_field_map)."""
     if flat.shape != img.shape:
         raise SystemExit(f"Flat-field size {flat.shape[:2]} doesn't match photo {img.shape[:2]}")
-    lum = flat.mean(axis=2)
-    sigma = max(lum.shape) / 60.0
-    lum = cv2.GaussianBlur(lum, (0, 0), sigma)
-    lum = lum / np.median(lum)
+    lum = flat_field_map(flat)
     dark = float((lum < 0.2).mean())
     if dark > 0:
         print(f"  note: {dark:.0%} of the flat-field frame isn't covered by the board; "
@@ -445,15 +459,17 @@ def cmd_run(args):
         shot_reports.append((photo.name, fit))
 
         canvas = to_display(img, fit)
+        if args.grid:
+            draw_grid(canvas)
         for i, s in enumerate(fit.samples):
-            draw_quad(canvas, s.quad, (0, 255, 0) if fit.used[i] else (255, 0, 0), None, 2)
+            draw_quad(canvas, s.quad, (0, 255, 0) if fit.used[i] else (255, 0, 0), i + 1 if args.labels else None, 2)
         for n, spec in shot.get("swatches", {}).items():
             s = sample_region(img, quad_from_spec(spec), shot.get("inset", 0.2))
             XYZ = fit.to_XYZ(s.rgb)[0]
             per_swatch.setdefault(int(n), []).append({"photo": photo.name, "XYZ": XYZ, "sample": s})
             if s.clipped > 0.01:
                 print(f"  warning: swatch {n} has {s.clipped:.0%} clipped pixels; lower the exposure", file=sys.stderr)
-            draw_quad(canvas, quad_from_spec(spec), (255, 255, 255), n, 3)
+            draw_quad(canvas, quad_from_spec(spec), (255, 255, 255), f"#{n}" if args.labels else None, 3)
             draw_quad(canvas, s.quad, (0, 0, 0), None, 1)
         save_rgb(out_dir / f"{photo.stem}.annotated.jpg", canvas, max_width=2400)
 
@@ -543,6 +559,9 @@ def main(argv=None):
     r.add_argument("--palette", default=str(Path(__file__).resolve().parents[2] / "colors" / "palette.js"),
                    help="palette.js to compare against (and update with --write-palette)")
     r.add_argument("--write-palette", action="store_true", help="write the measured hex/p3 into the palette")
+    r.add_argument("--grid", action="store_true", help="draw the pixel grid on the annotated images")
+    r.add_argument("--labels", action="store_true",
+                   help="number the checker patches (1-24) and swatches (#n) on the annotated images")
     r.add_argument("-o", "--out", help="output directory (default: out/ next to the shots file)")
     r.set_defaults(func=cmd_run)
 
