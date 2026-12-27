@@ -12,7 +12,8 @@ out of the published site (GitHub Pages/Jekyll skips `_` folders).
    demosaicing artifacts).
 2. **Flat-field (optional, recommended):** divide by a frame of a blank matte board shot in
    the same light and position, to cancel light fall-off across the frame. Only its
-   brightness is used, heavily blurred.
+   brightness is used. A median filter removes narrow features such as paper seams and
+   overlaps, then a light blur smooths it, so two overlapping sheets of printer paper work fine.
 3. **Find the ColorChecker** with
    [colour-checker-detection](https://github.com/colour-science/colour-checker-detection),
    or from 4 corners you give. Works with the Passport 2 and the Classic.

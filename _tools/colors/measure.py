@@ -96,18 +96,32 @@ def load_linear(path: Path, encoding: str = "linear", half_size: bool = True) ->
     return img
 
 
-def apply_flat_field(img: np.ndarray, flat: np.ndarray) -> np.ndarray:
-    """Divide out the light fall-off measured on a blank board.
+def flat_field_map(flat: np.ndarray) -> np.ndarray:
+    """Smooth brightness map of a flat-field frame, normalized to its median.
 
-    Only the brightness of the flat is used (not its color), heavily blurred, so the
-    board's own tint and texture don't leak into the measurement.
+    Only the brightness is used (not its color), so the board's own tint doesn't leak
+    into the measurement. A median filter on a downscaled copy first removes narrow
+    features (paper seams and overlaps, specks, texture), which a plain blur would only
+    smear sideways; a light blur then smooths what's left. Gradual light fall-off,
+    which is what we want to measure, passes through both unchanged.
     """
+    from scipy.ndimage import median_filter
+
+    lum = flat.mean(axis=2).astype(np.float32)
+    h, w = lum.shape
+    scale = 400.0 / max(h, w)
+    small = cv2.resize(lum, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA)
+    small = median_filter(small, size=33, mode="nearest")      # ~1/12 of the frame
+    small = cv2.GaussianBlur(small, (0, 0), 4)
+    lum = cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
+    return lum / np.median(lum)
+
+
+def apply_flat_field(img: np.ndarray, flat: np.ndarray) -> np.ndarray:
+    """Divide out the light fall-off measured on a blank board (see flat_field_map)."""
     if flat.shape != img.shape:
         raise SystemExit(f"Flat-field size {flat.shape[:2]} doesn't match photo {img.shape[:2]}")
-    lum = flat.mean(axis=2)
-    sigma = max(lum.shape) / 60.0
-    lum = cv2.GaussianBlur(lum, (0, 0), sigma)
-    lum = lum / np.median(lum)
+    lum = flat_field_map(flat)
     dark = float((lum < 0.2).mean())
     if dark > 0:
         print(f"  note: {dark:.0%} of the flat-field frame isn't covered by the board; "
